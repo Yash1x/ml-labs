@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.idea/
+.vscode/
+
+# модели, веса, тяжёлые медиа
+models/
+checkpoints/
+*.pt
+*.safetensors
+*.ckpt
+*.onnx
+*.gguf
+*.mp4
+*.wav
