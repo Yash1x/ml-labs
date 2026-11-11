@@ -12,3 +12,106 @@
 Итого чанков в базе: 51
 
 --- прогон cs=400 ov=200 K=5 ---
+{'avg_keyword_score': 0.875, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 4.77, 'avg_retrieval_time': 0.178, 'avg_llm_time': 4.59, 'avg_prompt_tokens': 4037, 'n_chunks': 51, 'index_time': 204.1}
+
+######################################################################
+ИНДЕКСАЦИЯ chunk_size=800, overlap=200
+######################################################################
+Документ: Градиентный спуск | чанков: 2 | chunk_size=800, overlap=200
+Документ: Дерево решений | чанков: 2 | chunk_size=800, overlap=200
+Документ: Метод опорных векторов | чанков: 3 | chunk_size=800, overlap=200
+Документ: Нейронная сеть | чанков: 7 | chunk_size=800, overlap=200
+Документ: Обратное распространение ошибки | чанков: 3 | chunk_size=800, overlap=200
+Документ: Переобучение | чанков: 1 | chunk_size=800, overlap=200
+Документ: Случайный лес | чанков: 1 | chunk_size=800, overlap=200
+Итого чанков в базе: 19
+
+--- прогон cs=800 ov=200 K=5 ---
+{'avg_keyword_score': 0.844, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 8.37, 'avg_retrieval_time': 0.363, 'avg_llm_time': 8.01, 'avg_prompt_tokens': 6918, 'n_chunks': 19, 'index_time': 151.7}
+
+--- прогон cs=800 ov=200 K=1 ---
+{'avg_keyword_score': 0.812, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 2, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 1.78, 'avg_retrieval_time': 0.199, 'avg_llm_time': 1.58, 'avg_prompt_tokens': 1605, 'n_chunks': 19, 'index_time': 151.7}
+
+--- прогон cs=800 ov=200 K=3 ---
+{'avg_keyword_score': 0.875, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 3.76, 'avg_retrieval_time': 0.178, 'avg_llm_time': 3.58, 'avg_prompt_tokens': 4330, 'n_chunks': 19, 'index_time': 151.7}
+
+--- прогон cs=800 ov=200 K=10 ---
+{'avg_keyword_score': 0.844, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 9.91, 'avg_retrieval_time': 0.186, 'avg_llm_time': 9.72, 'avg_prompt_tokens': 13463, 'n_chunks': 19, 'index_time': 151.7}
+
+######################################################################
+ИНДЕКСАЦИЯ chunk_size=1200, overlap=200
+######################################################################
+Документ: Градиентный спуск | чанков: 2 | chunk_size=1200, overlap=200
+Документ: Дерево решений | чанков: 2 | chunk_size=1200, overlap=200
+Документ: Метод опорных векторов | чанков: 2 | chunk_size=1200, overlap=200
+Документ: Нейронная сеть | чанков: 4 | chunk_size=1200, overlap=200
+Документ: Обратное распространение ошибки | чанков: 2 | chunk_size=1200, overlap=200
+Документ: Переобучение | чанков: 1 | chunk_size=1200, overlap=200
+Документ: Случайный лес | чанков: 1 | chunk_size=1200, overlap=200
+Итого чанков в базе: 14
+
+--- прогон cs=1200 ov=200 K=5 ---
+{'avg_keyword_score': 0.781, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 10.46, 'avg_retrieval_time': 0.211, 'avg_llm_time': 10.25, 'avg_prompt_tokens': 9684, 'n_chunks': 14, 'index_time': 181.8}
+
+--- прогон cs=1200 ov=200 K=10 ---
+{'avg_keyword_score': 0.781, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 1, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 20.85, 'avg_retrieval_time': 0.83, 'avg_llm_time': 20.02, 'avg_prompt_tokens': 17439, 'n_chunks': 14, 'index_time': 181.8}
+
+######################################################################
+ИНДЕКСАЦИЯ chunk_size=800, overlap=50
+######################################################################
+Документ: Градиентный спуск | чанков: 2 | chunk_size=800, overlap=50
+Документ: Дерево решений | чанков: 2 | chunk_size=800, overlap=50
+Документ: Метод опорных векторов | чанков: 3 | chunk_size=800, overlap=50
+Документ: Нейронная сеть | чанков: 6 | chunk_size=800, overlap=50
+Документ: Обратное распространение ошибки | чанков: 3 | chunk_size=800, overlap=50
+Документ: Переобучение | чанков: 1 | chunk_size=800, overlap=50
+Документ: Случайный лес | чанков: 1 | chunk_size=800, overlap=50
+Итого чанков в базе: 18
+
+--- прогон cs=800 ov=50 K=5 ---
+{'avg_keyword_score': 0.844, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 5.31, 'avg_retrieval_time': 0.184, 'avg_llm_time': 5.13, 'avg_prompt_tokens': 6475, 'n_chunks': 18, 'index_time': 125.3}
+
+######################################################################
+ИНДЕКСАЦИЯ chunk_size=800, overlap=100
+######################################################################
+Документ: Градиентный спуск | чанков: 2 | chunk_size=800, overlap=100
+Документ: Дерево решений | чанков: 2 | chunk_size=800, overlap=100
+Документ: Метод опорных векторов | чанков: 3 | chunk_size=800, overlap=100
+Документ: Нейронная сеть | чанков: 6 | chunk_size=800, overlap=100
+Документ: Обратное распространение ошибки | чанков: 3 | chunk_size=800, overlap=100
+Документ: Переобучение | чанков: 1 | chunk_size=800, overlap=100
+Документ: Случайный лес | чанков: 1 | chunk_size=800, overlap=100
+Итого чанков в базе: 18
+
+--- прогон cs=800 ov=100 K=5 ---
+{'avg_keyword_score': 0.812, 'recall_at_k': 1, 'mrr': 1.0, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 5.46, 'avg_retrieval_time': 0.186, 'avg_llm_time': 5.28, 'avg_prompt_tokens': 6919, 'n_chunks': 18, 'index_time': 124.3}
+
+######################################################################
+ИНДЕКСАЦИЯ chunk_size=400, overlap=50
+######################################################################
+Документ: Градиентный спуск | чанков: 4 | chunk_size=400, overlap=50
+Документ: Дерево решений | чанков: 4 | chunk_size=400, overlap=50
+Документ: Метод опорных векторов | чанков: 5 | chunk_size=400, overlap=50
+Документ: Нейронная сеть | чанков: 12 | chunk_size=400, overlap=50
+Документ: Обратное распространение ошибки | чанков: 5 | chunk_size=400, overlap=50
+Документ: Переобучение | чанков: 1 | chunk_size=400, overlap=50
+Документ: Случайный лес | чанков: 2 | chunk_size=400, overlap=50
+Итого чанков в базе: 33
+
+--- прогон cs=400 ov=50 K=1 ---
+{'avg_keyword_score': 0.781, 'recall_at_k': 0.938, 'mrr': 0.938, 'false_refusals': 2, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 1.23, 'avg_retrieval_time': 0.173, 'avg_llm_time': 1.06, 'avg_prompt_tokens': 843, 'n_chunks': 33, 'index_time': 119.5}
+
+--- прогон cs=400 ov=50 K=3 ---
+{'avg_keyword_score': 0.844, 'recall_at_k': 1, 'mrr': 0.969, 'false_refusals': 0, 'correct_refusals': 5, 'hallucinations': 0, 'no_answer_total': 5, 'avg_time': 2.06, 'avg_retrieval_time': 0.174, 'avg_llm_time': 1.88, 'avg_prompt_tokens': 2379, 'n_chunks': 33, 'index_time': 119.5}
+
+Переиндексация в демо-конфигурацию (800, 200)
+Документ: Градиентный спуск | чанков: 2 | chunk_size=800, overlap=200
+Документ: Дерево решений | чанков: 2 | chunk_size=800, overlap=200
+Документ: Метод опорных векторов | чанков: 3 | chunk_size=800, overlap=200
+Документ: Нейронная сеть | чанков: 7 | chunk_size=800, overlap=200
+Документ: Обратное распространение ошибки | чанков: 3 | chunk_size=800, overlap=200
+Документ: Переобучение | чанков: 1 | chunk_size=800, overlap=200
+Документ: Случайный лес | чанков: 1 | chunk_size=800, overlap=200
+Итого чанков в базе: 19
+
+Готово: results/summary.csv, results/summary.md, results/runs/*.csv

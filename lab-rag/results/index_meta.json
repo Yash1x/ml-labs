@@ -1,0 +1,26 @@
+{
+  "400_200": {
+    "n_chunks": 51,
+    "index_time": 204.1
+  },
+  "800_200": {
+    "n_chunks": 19,
+    "index_time": 151.7
+  },
+  "1200_200": {
+    "n_chunks": 14,
+    "index_time": 181.8
+  },
+  "800_50": {
+    "n_chunks": 18,
+    "index_time": 125.3
+  },
+  "800_100": {
+    "n_chunks": 18,
+    "index_time": 124.3
+  },
+  "400_50": {
+    "n_chunks": 33,
+    "index_time": 119.5
+  }
+}
