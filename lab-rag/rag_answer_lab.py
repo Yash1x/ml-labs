@@ -1,10 +1,29 @@
 import time
+
 import psycopg2
 import requests
 
 OLLAMA_URL = "http://localhost:11434"
-EMBED_MODEL = "nomic-embed-text"
-CHAT_MODEL = "gptoss"
+
+# Embedding-модель. nomic-embed-text не подходит для русского текста:
+# его словарь английский, ~6.7 токена на русское слово, лимит 2048 токенов,
+# поэтому чанк в 400+ слов в него не помещается (HTTP 500).
+# bge-m3 — мультиязычная, ~1.9 токена на слово, контекст 8192, размерность 1024.
+EMBED_MODEL = "bge-m3"
+EMBED_OPTIONS = {"num_ctx": 8192, "num_batch": 8192}
+
+CHAT_MODEL = "qwen3.5:4b"
+CHAT_OPTIONS = {
+    "temperature": 0,     # детерминированные ответы -> воспроизводимый эксперимент
+}
+# Окно контекста LLM. 16384 токенов целиком помещается в 6 ГБ VRAM вместе с bge-m3.
+# Если промпт больше (Top-K=10 при chunk_size=1200 ~ 20k токенов), берём 32768:
+# иначе Ollama молча обрежет начало промпта. Цена — часть модели уходит на CPU.
+NUM_CTX_DEFAULT = 16384
+NUM_CTX_LARGE = 32768
+CHARS_PER_TOKEN = 4.5     # замер: ~4.6 символа русского текста на токен qwen
+
+REFUSAL_TEXT = "В предоставленном контексте ответа нет."
 
 DB_CONFIG = dict(
     host="localhost",
@@ -17,23 +36,29 @@ DB_CONFIG = dict(
 
 def get_embedding(text: str):
     response = requests.post(
-        f"{OLLAMA_URL}/api/embeddings",
+        f"{OLLAMA_URL}/api/embed",
         json={
             "model": EMBED_MODEL,
-            "prompt": text,
+            "input": text,
+            "truncate": False,   # лучше упасть, чем молча обрезать чанк
+            "options": EMBED_OPTIONS,
         },
-        timeout=120,
+        timeout=300,
     )
     response.raise_for_status()
-    return response.json()["embedding"]
+    return response.json()["embeddings"][0]
+
+
+def to_pgvector(embedding):
+    return "[" + ",".join(map(str, embedding)) + "]"
 
 
 def retrieve_context(question: str, k=5):
-    embedding = get_embedding(question)
-    embedding_str = "[" + ",".join(map(str, embedding)) + "]"
+    embedding_str = to_pgvector(get_embedding(question))
 
     with psycopg2.connect(**DB_CONFIG) as conn:
         with conn.cursor() as cur:
+            # <=> — косинусное расстояние pgvector: 0 = совпадает по смыслу, 2 = противоположно
             cur.execute(
                 """
                 SELECT
@@ -55,7 +80,7 @@ def build_prompt(question: str, context_rows):
 
     for title, chunk_number, content, distance in context_rows:
         blocks.append(
-            f"[Источник: {title}, chunk={chunk_number}, distance={distance:.4f}]\n"
+            f"[Источник: {title}, chunk={chunk_number}]\n"
             f"{content}"
         )
 
@@ -63,22 +88,25 @@ def build_prompt(question: str, context_rows):
 
     system = (
         "Ты RAG-ассистент. "
-        "Отвечай только на основании предоставленного контекста. "
-        "Если ответа в контексте нет, ответь: "
-        "'В предоставленном контексте ответа нет.' "
-        "Не придумывай факты."
+        "Отвечай на русском языке только на основании предоставленного контекста. "
+        "Если ответа в контексте нет, ответь ровно одной фразой: "
+        f"'{REFUSAL_TEXT}' "
+        "Не придумывай факты и не используй собственные знания."
     )
 
-    user = f"""Вопрос:
-{question}
-
-Контекст:
+    user = f"""Контекст:
 {context}
+
+Вопрос:
+{question}
 """
     return system, user
 
 
 def ask_ollama(system: str, user: str):
+    estimated_tokens = (len(system) + len(user)) / CHARS_PER_TOKEN
+    num_ctx = NUM_CTX_DEFAULT if estimated_tokens < NUM_CTX_DEFAULT * 0.85 else NUM_CTX_LARGE
+
     response = requests.post(
         f"{OLLAMA_URL}/api/chat",
         json={
@@ -88,27 +116,43 @@ def ask_ollama(system: str, user: str):
                 {"role": "user", "content": user},
             ],
             "stream": False,
+            "think": False,   # qwen3.5 — reasoning-модель; без этого ответ в разы дольше
+            "options": {**CHAT_OPTIONS, "num_ctx": num_ctx},
         },
-        timeout=300,
+        timeout=600,
     )
     response.raise_for_status()
-    return response.json()["message"]["content"]
+    data = response.json()
+    return data["message"]["content"].strip(), data.get("prompt_eval_count", 0)
+
+
+def format_sources(context_rows):
+    seen = []
+    for title, chunk_number, _content, distance in context_rows:
+        seen.append(f"{title} (chunk {chunk_number}, distance {distance:.3f})")
+    return "; ".join(seen)
 
 
 def rag_answer(question: str, k=5):
     started = time.perf_counter()
 
     context_rows = retrieve_context(question, k=k)
-    system, user = build_prompt(question, context_rows)
-    answer = ask_ollama(system, user)
+    retrieved = time.perf_counter()
 
-    elapsed = time.perf_counter() - started
+    system, user = build_prompt(question, context_rows)
+    answer, prompt_tokens = ask_ollama(system, user)
+
+    finished = time.perf_counter()
 
     return {
         "question": question,
         "answer": answer,
         "context": context_rows,
-        "time": elapsed,
+        "sources": format_sources(context_rows),
+        "prompt_tokens": prompt_tokens,
+        "retrieval_time": retrieved - started,
+        "llm_time": finished - retrieved,
+        "time": finished - started,
     }
 
 
@@ -129,4 +173,12 @@ if __name__ == "__main__":
     print("\n=== ОТВЕТ ===")
     print(result["answer"])
 
-    print(f"\nВремя: {result['time']:.2f} сек.")
+    print("\n=== ИСТОЧНИКИ ===")
+    for title, chunk_number, _content, distance in result["context"]:
+        print(f"- {title}, chunk {chunk_number} (distance {distance:.4f})")
+
+    print(
+        f"\nВремя: {result['time']:.2f} сек. "
+        f"(поиск {result['retrieval_time']:.2f}, LLM {result['llm_time']:.2f}); "
+        f"токенов в промпте: {result['prompt_tokens']}"
+    )

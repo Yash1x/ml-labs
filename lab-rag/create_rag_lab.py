@@ -1,31 +1,9 @@
 import os
 import sys
+
 import psycopg2
-import requests
 
-OLLAMA_URL = "http://localhost:11434"
-EMBED_MODEL = "nomic-embed-text"
-
-DB_CONFIG = dict(
-    host="localhost",
-    port=5432,
-    dbname="ragdb",
-    user="raguser",
-    password="password",
-)
-
-
-def get_embedding(text: str):
-    response = requests.post(
-        f"{OLLAMA_URL}/api/embeddings",
-        json={
-            "model": EMBED_MODEL,
-            "prompt": text,
-        },
-        timeout=120,
-    )
-    response.raise_for_status()
-    return response.json()["embedding"]
+from rag_answer_lab import DB_CONFIG, get_embedding, to_pgvector
 
 
 def chunk_text(text: str, chunk_size=800, overlap=200):
@@ -63,7 +41,13 @@ def clear_document(title: str):
             cur.execute("DELETE FROM documents WHERE title = %s", (title,))
 
 
-def index_document(title: str, content: str, chunk_size=800, overlap=200):
+def clear_all():
+    with psycopg2.connect(**DB_CONFIG) as conn:
+        with conn.cursor() as cur:
+            cur.execute("TRUNCATE documents RESTART IDENTITY")
+
+
+def index_document(title: str, content: str, chunk_size=800, overlap=200, verbose=True):
     clear_document(title)
 
     chunks = list(chunk_text(content, chunk_size, overlap))
@@ -71,21 +55,19 @@ def index_document(title: str, content: str, chunk_size=800, overlap=200):
     with psycopg2.connect(**DB_CONFIG) as conn:
         with conn.cursor() as cur:
             for chunk_number, chunk in chunks:
-                embedding = get_embedding(chunk)
-                embedding_str = "[" + ",".join(map(str, embedding)) + "]"
-
                 cur.execute(
                     """
                     INSERT INTO documents
                         (title, content, chunk_number, embedding)
                     VALUES (%s, %s, %s, %s::vector)
                     """,
-                    (title, chunk, chunk_number, embedding_str),
+                    (title, chunk, chunk_number, to_pgvector(get_embedding(chunk))),
                 )
 
-    print(f"Документ: {title}")
-    print(f"Количество чанков: {len(chunks)}")
-    print(f"chunk_size={chunk_size}, overlap={overlap}")
+    if verbose:
+        print(f"Документ: {title} | чанков: {len(chunks)} | "
+              f"chunk_size={chunk_size}, overlap={overlap}")
+    return len(chunks)
 
 
 def read_text_file(filename: str):
@@ -93,27 +75,42 @@ def read_text_file(filename: str):
         return f.read()
 
 
+def title_of(path: str):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
+def index_folder(folder: str, chunk_size=800, overlap=200, verbose=True):
+    """Полная переиндексация: очищает таблицу и индексирует все .txt из папки."""
+    clear_all()
+    total = 0
+    for name in sorted(os.listdir(folder)):
+        if name.lower().endswith(".txt"):
+            path = os.path.join(folder, name)
+            total += index_document(title_of(path), read_text_file(path),
+                                    chunk_size, overlap, verbose)
+    if verbose:
+        print(f"Итого чанков в базе: {total}")
+    return total
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(
             "Использование:\n"
-            "python create_rag_lab.py document.txt [chunk_size] [overlap]\n\n"
-            "Пример:\n"
-            "python create_rag_lab.py lecture.txt 800 200"
+            "python create_rag_lab.py <файл.txt | папка> [chunk_size] [overlap]\n\n"
+            "Примеры:\n"
+            "python create_rag_lab.py docs 800 200        # переиндексировать всю папку\n"
+            "python create_rag_lab.py docs\\lecture.txt 800 200"
         )
         sys.exit(1)
 
-    filename = sys.argv[1]
+    target = sys.argv[1]
     chunk_size = int(sys.argv[2]) if len(sys.argv) > 2 else 800
     overlap = int(sys.argv[3]) if len(sys.argv) > 3 else 200
 
-    if not os.path.exists(filename):
-        raise FileNotFoundError(filename)
-
-    text = read_text_file(filename)
-    index_document(
-        title=os.path.basename(filename),
-        content=text,
-        chunk_size=chunk_size,
-        overlap=overlap,
-    )
+    if os.path.isdir(target):
+        index_folder(target, chunk_size, overlap)
+    elif os.path.exists(target):
+        index_document(title_of(target), read_text_file(target), chunk_size, overlap)
+    else:
+        raise FileNotFoundError(target)
