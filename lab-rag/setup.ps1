@@ -102,6 +102,6 @@ if ($LASTEXITCODE -ne 0) { Fail "pip install не прошёл" }
 Step "7/7 Индексация документов (chunk_size=800, overlap=200) и проверочный вопрос"
 .venv\Scripts\python.exe create_rag_lab.py docs 800 200
 if ($LASTEXITCODE -ne 0) { Fail "индексация не прошла" }
-.venv\Scripts\python.exe -c "from rag_answer_lab import rag_answer; r = rag_answer('Кто предложил метод случайного леса?', 3); print('Ответ:', r['answer']); print(f'Время: {r[""time""]:.1f} c')"
+.venv\Scripts\python.exe smoke_test.py
 
 Write-Host "`nГОТОВО. Open WebUI: http://localhost:3000 . Сценарий защиты: DEMO.md" -ForegroundColor Green

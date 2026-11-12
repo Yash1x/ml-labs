@@ -22,7 +22,7 @@ docker start ollama rag-postgres open-webui
 ```
 3. **Прогрев** (первый запрос грузит модели в память ~20–30 с, лучше сделать это заранее):
 ```powershell
-python -c "from rag_answer_lab import rag_answer; print(rag_answer('Что такое градиентный спуск?', 3)['answer'])"
+python smoke_test.py
 ```
 
 ---
@@ -41,7 +41,8 @@ curl.exe http://localhost:11434/api/tags
 > «Чат-модель — **qwen3.5:4b**. Embedding-модель — **bge-m3**. nomic-embed-text из задания тоже скачан, но для русского текста не подходит — объясню ниже».
 
 ## 3. Open WebUI
-Браузер → http://localhost:3000
+Браузер → http://localhost:3000 (без логина, модель qwen3.5:4b уже выбрана). Можно задать любой вопрос.
+> «Open WebUI облегчён: выключены фоновые задачи (генерация заголовков, тегов, подсказок), веб-поиск, генерация картинок — каждая из них делает лишние запросы к модели. Настройки — в `webui.env`».
 
 ## 4. PostgreSQL + pgvector
 ```powershell
