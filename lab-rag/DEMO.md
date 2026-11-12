@@ -11,6 +11,8 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
 Скрипт сам создаёт контейнеры, качает модели, создаёт таблицу, ставит Python-зависимости, индексирует документы и задаёт проверочный вопрос. Если в конце напечатан ответ про Бреймана — всё работает.
 
+**Объём:** скачивается ~10–12 ГБ (образы Docker + модели), на диске нужно **~22 ГБ свободного места**. Время — 30–60 минут в зависимости от интернета. Запускать заранее, не на паре!
+
 ## 0'. На паре (перед показом)
 
 1. Запустить Docker Desktop, дождаться «Engine running».
@@ -51,6 +53,11 @@ docker exec -it rag-postgres psql -U raguser -d ragdb -c "\dx" -c "\d documents"
 > «`vector` — расширение pgvector: тип `vector(1024)` и операторы расстояния. `<=>` — косинусное расстояние. Размерность 1024 = длина вектора bge-m3 (у nomic было бы 768)».
 
 ## 5. Индексация и таблица с чанками
+Быстро (один короткий документ, пара секунд) — для показа на паре:
+```powershell
+python create_rag_lab.py docs\Переобучение.txt 800 200
+```
+Вся папка (7 документов, ~2–3 мин: эмбеддинги считаются на CPU):
 ```powershell
 python create_rag_lab.py docs 800 200
 docker exec -it rag-postgres psql -U raguser -d ragdb -c "SELECT title, chunk_number, left(content, 60) FROM documents ORDER BY title, chunk_number;"
@@ -75,7 +82,7 @@ python rag_answer_lab.py
 ```powershell
 python evaluate_rag.py 3
 ```
-(~1.5 мин; без аргумента — все Top-K 1/3/5/10, ~6 мин)
+(~1.5 мин на RTX 2060, на ноутбуке может быть 3–5 мин; без аргумента — все Top-K 1/3/5/10, ~6+ мин). Если долго — показать готовый `results\runs\cs800_ov200_k3.csv` (тот же прогон, посчитан заранее).
 
 ## 8. CSV и сравнение конфигураций
 - `results\summary.md` — итоговая таблица всех экспериментов

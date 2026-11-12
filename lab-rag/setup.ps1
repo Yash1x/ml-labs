@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File setup.ps1
 #
 # Скрипт можно запускать повторно: что уже есть — пропускается.
-# Первый запуск качает ~5 ГБ (образы Docker + модели), займёт 10–30 минут.
+# Первый запуск качает ~10–12 ГБ (образы Docker + модели), на диске нужно ~22 ГБ, займёт 30–60 минут.
 
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
