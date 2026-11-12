@@ -11,6 +11,7 @@
 Запуск: python run_experiments.py
 """
 import csv
+import json
 import os
 import sys
 import time
@@ -49,6 +50,39 @@ SUMMARY_FIELDS = [
 ]
 
 
+META_PATH = os.path.join(RESULTS_DIR, "index_meta.json")
+
+
+def run_path(cs, ov, k):
+    return os.path.join(RESULTS_DIR, "runs", f"cs{cs}_ov{ov}_k{k}.csv")
+
+
+def load_meta():
+    if os.path.exists(META_PATH):
+        with open(META_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def save_meta(meta):
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    with open(META_PATH, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+
+
+def load_csv(path):
+    """Читает уже посчитанный прогон (продолжение после сбоя)."""
+    numeric = {"keyword_score", "hit", "rr", "refused", "prompt_tokens",
+               "retrieval_time", "llm_time", "time"}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f, delimiter=";"))
+    for row in rows:
+        for key in numeric:
+            if row[key] != "":
+                row[key] = float(row[key])
+    return rows
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -60,20 +94,30 @@ def main():
             by_index[(cs, ov)].append(k)
 
     cache = {}
+    meta = load_meta()
     for (cs, ov), ks in by_index.items():
-        print(f"\n{'#' * 70}\nИНДЕКСАЦИЯ chunk_size={cs}, overlap={ov}\n{'#' * 70}")
-        started = time.perf_counter()
-        n_chunks = index_folder(DOCS_DIR, cs, ov)
-        index_time = round(time.perf_counter() - started, 1)
+        todo = [k for k in ks if not os.path.exists(run_path(cs, ov, k))]
+        if todo:
+            print(f"\n{'#' * 70}\nИНДЕКСАЦИЯ chunk_size={cs}, overlap={ov}\n{'#' * 70}", flush=True)
+            started = time.perf_counter()
+            n_chunks = index_folder(DOCS_DIR, cs, ov)
+            meta[f"{cs}_{ov}"] = {"n_chunks": n_chunks,
+                                  "index_time": round(time.perf_counter() - started, 1)}
+            save_meta(meta)
 
         for k in ks:
-            print(f"\n--- прогон cs={cs} ov={ov} K={k} ---")
-            results = evaluate(k=k, verbose=False)
-            save_csv(results, os.path.join(RESULTS_DIR, "runs", f"cs{cs}_ov{ov}_k{k}.csv"))
+            path = run_path(cs, ov, k)
+            if os.path.exists(path):
+                print(f"--- cs={cs} ov={ov} K={k}: уже посчитан, беру из {os.path.basename(path)}")
+                results = load_csv(path)
+            else:
+                print(f"\n--- прогон cs={cs} ov={ov} K={k} ---", flush=True)
+                results = evaluate(k=k, verbose=False)
+                save_csv(results, path)
             summary = summarize(results)
-            summary.update(n_chunks=n_chunks, index_time=index_time)
+            summary.update(meta.get(f"{cs}_{ov}", {"n_chunks": "", "index_time": ""}))
             cache[(cs, ov, k)] = summary
-            print(summary)
+            print(summary, flush=True)
 
     rows = []
     for name, cs, ov, k in EXPERIMENTS:

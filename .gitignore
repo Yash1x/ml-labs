@@ -15,3 +15,5 @@ checkpoints/
 *.gguf
 *.mp4
 *.wav
+
+lab-rag/results/watcher.log

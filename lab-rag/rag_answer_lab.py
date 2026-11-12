@@ -10,7 +10,9 @@ OLLAMA_URL = "http://localhost:11434"
 # поэтому чанк в 400+ слов в него не помещается (HTTP 500).
 # bge-m3 — мультиязычная, ~1.9 токена на слово, контекст 8192, размерность 1024.
 EMBED_MODEL = "bge-m3"
-EMBED_OPTIONS = {"num_ctx": 8192, "num_batch": 8192}
+# num_gpu=0 -> bge-m3 считается на CPU. На 6 ГБ VRAM qwen и bge-m3 вместе не помещаются,
+# и Ollama на каждом вопросе выгружала/загружала модели (x5 ко времени, а потом падала).
+EMBED_OPTIONS = {"num_ctx": 8192, "num_batch": 8192, "num_gpu": 0}
 
 CHAT_MODEL = "qwen3.5:4b"
 CHAT_OPTIONS = {
@@ -21,7 +23,10 @@ CHAT_OPTIONS = {
 # иначе Ollama молча обрежет начало промпта. Цена — часть модели уходит на CPU.
 NUM_CTX_DEFAULT = 16384
 NUM_CTX_LARGE = 32768
-CHARS_PER_TOKEN = 4.5     # замер: ~4.6 символа русского текста на токен qwen
+# Оценка с запасом. Было 4.5 (средний замер) — и в эксперименте 1200/200/K=10 один промпт
+# (~17k токенов) оценился как <16k, Ollama молча обрезала начало (осталось 8194 токена),
+# самый релевантный чанк выпал, модель отказалась и выдумала ответ. См. REPORT.md.
+CHARS_PER_TOKEN = 3.5
 
 REFUSAL_TEXT = "В предоставленном контексте ответа нет."
 
@@ -34,10 +39,28 @@ DB_CONFIG = dict(
 )
 
 
+def post_ollama(path: str, payload: dict, timeout: int, attempts: int = 4):
+    """POST в Ollama с повтором: если llama-server упал (HTTP 500 / обрыв),
+    Ollama поднимает его заново на следующем запросе."""
+    for attempt in range(1, attempts + 1):
+        try:
+            response = requests.post(f"{OLLAMA_URL}{path}", json=payload, timeout=timeout)
+            if response.status_code < 500:
+                response.raise_for_status()
+                return response.json()
+            error = f"HTTP {response.status_code}: {response.text[:200]}"
+        except requests.exceptions.ConnectionError as exc:
+            error = str(exc)
+        if attempt == attempts:
+            raise RuntimeError(f"Ollama {path} не ответила после {attempts} попыток: {error}")
+        print(f"  [retry {attempt}] {path}: {error}", flush=True)
+        time.sleep(10 * attempt)
+
+
 def get_embedding(text: str):
-    response = requests.post(
-        f"{OLLAMA_URL}/api/embed",
-        json={
+    data = post_ollama(
+        "/api/embed",
+        {
             "model": EMBED_MODEL,
             "input": text,
             "truncate": False,   # лучше упасть, чем молча обрезать чанк
@@ -45,8 +68,7 @@ def get_embedding(text: str):
         },
         timeout=300,
     )
-    response.raise_for_status()
-    return response.json()["embeddings"][0]
+    return data["embeddings"][0]
 
 
 def to_pgvector(embedding):
@@ -107,9 +129,9 @@ def ask_ollama(system: str, user: str):
     estimated_tokens = (len(system) + len(user)) / CHARS_PER_TOKEN
     num_ctx = NUM_CTX_DEFAULT if estimated_tokens < NUM_CTX_DEFAULT * 0.85 else NUM_CTX_LARGE
 
-    response = requests.post(
-        f"{OLLAMA_URL}/api/chat",
-        json={
+    data = post_ollama(
+        "/api/chat",
+        {
             "model": CHAT_MODEL,
             "messages": [
                 {"role": "system", "content": system},
@@ -121,8 +143,6 @@ def ask_ollama(system: str, user: str):
         },
         timeout=600,
     )
-    response.raise_for_status()
-    data = response.json()
     return data["message"]["content"].strip(), data.get("prompt_eval_count", 0)
 
 

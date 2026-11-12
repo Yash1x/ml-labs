@@ -105,9 +105,9 @@ def summarize(results):
         "avg_keyword_score": round(statistics.mean(r["keyword_score"] for r in ans), 3),
         "recall_at_k": round(statistics.mean(r["hit"] for r in ans), 3),
         "mrr": round(statistics.mean(r["rr"] for r in ans), 3),
-        "false_refusals": sum(r["refused"] for r in ans),
-        "correct_refusals": sum(r["refused"] for r in no),
-        "hallucinations": sum(1 - r["refused"] for r in no),
+        "false_refusals": int(sum(r["refused"] for r in ans)),
+        "correct_refusals": int(sum(r["refused"] for r in no)),
+        "hallucinations": int(sum(1 - r["refused"] for r in no)),
         "no_answer_total": len(no),
         "avg_time": round(statistics.mean(r["time"] for r in results), 2),
         "avg_retrieval_time": round(statistics.mean(r["retrieval_time"] for r in results), 3),
@@ -126,7 +126,10 @@ def save_csv(results, filename):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    for k in [1, 3, 5, 10]:
+    # python evaluate_rag.py        -> Top-K = 1, 3, 5, 10 (как у преподавателя)
+    # python evaluate_rag.py 3      -> только Top-K = 3 (быстрая демонстрация, ~1.5 мин)
+    ks = [int(arg) for arg in sys.argv[1:]] or [1, 3, 5, 10]
+    for k in ks:
         print("\n" + "#" * 70 + f"\nTOP-K = {k}\n" + "#" * 70)
         results = evaluate(k=k)
         summary = summarize(results)
