@@ -1,9 +1,11 @@
+import os
 import time
 
 import psycopg2
 import requests
 
-OLLAMA_URL = "http://localhost:11434"
+# Адреса можно переопределить переменными окружения (так их задаёт labs-api в Docker).
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 # Embedding-модель. nomic-embed-text не подходит для русского текста:
 # его словарь английский, ~6.7 токена на русское слово, лимит 2048 токенов,
@@ -31,8 +33,8 @@ CHARS_PER_TOKEN = 3.5
 REFUSAL_TEXT = "В предоставленном контексте ответа нет."
 
 DB_CONFIG = dict(
-    host="localhost",
-    port=5432,
+    host=os.getenv("DB_HOST", "localhost"),
+    port=int(os.getenv("DB_PORT", "5432")),
     dbname="ragdb",
     user="raguser",
     password="password",

@@ -17,3 +17,6 @@ checkpoints/
 *.wav
 
 lab-rag/results/watcher.log
+
+# клон форка Open WebUI (свой репозиторий Yash1x/open-webui, ветка labs)
+webui/
