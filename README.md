@@ -10,7 +10,7 @@
 | 2 | Голос → голос | Whisper + F5-TTS | ⏳ |
 | 3 | Картинка → ответ | YOLO | ⏳ |
 | 4 | ИИ-аватар с липсинком | Whisper + RAG + F5-TTS + LatentSync | ⏳ |
-| 5 | Курсовая | ? | ⏳ |
+| 5 | Курсовая: классификация товаров по ТН ВЭД | TF-IDF / bge-m3 + логрег, Streamlit | 🔨 отдельная репа [tnved-classification](https://github.com/Yash1x/tnved-classification) |
 
 ## Структура
 
