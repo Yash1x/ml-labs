@@ -6,9 +6,13 @@ Open WebUI подключается сюда как к обычному OpenAI A
     GET  /v1/models              — список лаб
     POST /v1/chat/completions    — вопрос в лабу (stream и обычный режим)
 
-Сейчас подключена:
-    lab-rag  — RAG по документам (код из ../lab-rag/rag_answer_lab.py)
+Подключены:
+    lab-rag     — RAG по документам (код из ../lab-rag/rag_answer_lab.py)
+    lab-voice   — тот же RAG, но короткий ответ для озвучки (голос: Whisper → RAG → F5-TTS в Open WebUI)
+    lab-vision  — YOLO11n + ответ на вопрос по картинке (vision.py)
 """
+import base64
+import io
 import json
 import os
 import sys
@@ -20,12 +24,20 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 sys.path.insert(0, os.getenv("LAB_RAG_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "lab-rag")))
-from rag_answer_lab import rag_answer  # noqa: E402
+from rag_answer_lab import (CHAT_MODEL, OLLAMA_URL, REFUSAL_TEXT, ask_ollama,  # noqa: E402
+                            rag_answer, retrieve_context)
+
+import requests  # noqa: E402
+from PIL import Image  # noqa: E402
+
+import vision  # noqa: E402
 
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))
 
 MODELS = {
     "lab-rag": "Лаба 1 · RAG",
+    "lab-voice": "Лаба 2 · Голос",
+    "lab-vision": "Лаба 3 · Зрение",
 }
 
 app = FastAPI(title="ml-labs API")
@@ -68,8 +80,80 @@ def format_rag_answer(result):
     return "\n".join(lines)
 
 
+def last_user_image(messages):
+    """Последняя картинка пользователя: часть content вида image_url с data-URI."""
+    for message in reversed(messages or []):
+        if message.get("role") != "user" or not isinstance(message.get("content"), list):
+            continue
+        for part in message["content"]:
+            if part.get("type") == "image_url":
+                url = part["image_url"]["url"] if isinstance(part["image_url"], dict) else part["image_url"]
+                if url.startswith("data:"):
+                    return Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
+    return None
+
+
+def vision_answer(img, question):
+    dets = vision.detect(img)
+    counts = vision.counts_of(dets)
+    question = question or "Что на этой картинке? Если есть животные, скажи сколько."
+    facts = "\n".join(f"- {vision.COCO_RU[c][0]}: {n}" for c, n in counts.most_common()) or "- (ничего)"
+    answer, source = vision.plain_answer(counts), "шаблон"
+    if counts:
+        try:
+            r = requests.post(f"{OLLAMA_URL}/api/chat", json={
+                "model": CHAT_MODEL, "stream": False, "think": False, "options": {"temperature": 0},
+                "messages": [
+                    {"role": "system", "content": (
+                        "Тебе дан точный список объектов на фото, собранный детектором. Ответь на вопрос "
+                        "пользователя одним коротким предложением по-русски. Повтори количества как есть, "
+                        "ничего не прибавляй и не пропускай, не упоминай объекты, которых нет в списке.")},
+                    {"role": "user", "content": f"Вопрос: {question}\nОбъекты:\n{facts}"},
+                ]}, timeout=120)
+            r.raise_for_status()
+            llm = r.json()["message"]["content"].strip()
+            if vision.acceptable(llm, counts):
+                answer, source = llm, "qwen, проверено по детекциям"
+        except Exception:
+            pass
+    badges = " ".join(f"`{n} × {vision.COCO_RU[c][0]}`" for c, n in counts.most_common())
+    lines = [answer, "", badges or "_объектов не найдено_", "",
+             f"![детекции]({vision.draw(img, dets)})", "",
+             f"_Детектор YOLO11n: {len(dets)} объектов (порог уверенности {vision.CONF_THRES}); ответ: {source}._"]
+    return "\n".join(lines)
+
+
+def voice_answer(question):
+    """RAG для озвучки: те же найденные фрагменты, но ответ 1–3 предложения, без разметки и списков."""
+    rows = retrieve_context(question, k=RAG_TOP_K)
+    context = "\n\n".join(content for _t, _c, content, _d in rows)
+    system = ("Ты голосовой ассистент. Отвечай по-русски только по контексту, 1–3 коротких предложения, "
+              "без списков, без разметки, без ссылок — ответ будет зачитан вслух. Сразу называй факт. "
+              f"Если ответа в контексте нет, скажи: «{REFUSAL_TEXT}»")
+    answer, _tokens = ask_ollama(system, f"Контекст:\n{context}\n\nВопрос: {question}")
+    return answer
+
+
 async def run_lab(model, messages):
     question = last_user_text(messages)
+
+    if model == "lab-voice":
+        if not question:
+            return "Скажи что-нибудь или напиши вопрос."
+        try:
+            return await run_in_threadpool(voice_answer, question)
+        except Exception as exc:
+            return f"Ошибка: {exc}"
+
+    if model == "lab-vision":
+        img = last_user_image(messages)
+        if img is None:
+            return "Прикрепи картинку (скрепка слева от поля ввода) и задай вопрос, например «сколько котят?»."
+        try:
+            return await run_in_threadpool(vision_answer, img, question)
+        except Exception as exc:
+            return f"⚠️ Ошибка зрения: {exc}"
+
     if not question:
         return "Напиши вопрос текстом."
 

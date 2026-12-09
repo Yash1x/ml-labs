@@ -20,3 +20,8 @@ lab-rag/results/watcher.log
 
 # клон форка Open WebUI (свой репозиторий Yash1x/open-webui, ветка labs)
 webui/
+
+# ���� ������
+build-*.log
+up-*.log
+compose-build.log
