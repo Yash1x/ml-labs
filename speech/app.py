@@ -76,8 +76,27 @@ def voice_files(voice: str):
 _MD = re.compile(r"(\*\*|__|`|#+\s|!\[[^\]]*\]\([^)]*\)|\[([^\]]*)\]\([^)]*\)|<[^>]+>)")
 
 
+def numbers_to_words(text: str) -> str:
+    """«1958» → «тысяча девятьсот пятьдесят восемь»: F5-TTS плохо читает цифры.
+    Падеж не согласуется (num2words даёт именительный), но так разборчивее, чем цифры."""
+    try:
+        from num2words import num2words
+    except ImportError:
+        return text
+
+    def repl(m):
+        s = m.group(0).replace(",", ".")
+        try:
+            return num2words(float(s) if "." in s else int(s), lang="ru")
+        except Exception:
+            return m.group(0)
+
+    return re.sub(r"\d+(?:[.,]\d+)?", repl, text)
+
+
 def clean_text(text: str) -> str:
     text = _MD.sub(lambda m: m.group(2) or " ", text)
+    text = numbers_to_words(text)
     return re.sub(r"\s+", " ", text).strip()
 
 

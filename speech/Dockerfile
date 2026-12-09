@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir torch==2.5.1 torchaudio==2.5.1 --index-url https:
 RUN pip install --no-cache-dir f5-tts faster-whisper fastapi uvicorn python-multipart soundfile
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.11/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/site-packages/nvidia/cudnn/lib \
     PYTHONUNBUFFERED=1
+RUN pip install --no-cache-dir num2words
 WORKDIR /app
 COPY app.py .
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "9000"]
