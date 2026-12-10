@@ -1,9 +1,6 @@
 # Как показывать лабы в Open WebUI
 
-Запуск (из папки `ml-labs`, Docker Desktop запущен):
-```powershell
-docker compose up -d
-```
+Запуск: ярлык «ML-лабы — запуск» на рабочем столе (или из папки `ml-labs`: `docker compose up -d`).
 Открыть http://localhost:3000 — слева блок **«Лабораторные»**. Первый ответ каждой лабы медленнее (модели грузятся в память).
 
 ## Лаба 1 · RAG
@@ -16,22 +13,27 @@ docker compose up -d
 Вкладка «Лаба 2 · Голос» → кнопка **микрофона** (надиктовать вопрос) или **наушники — режим звонка** (говоришь — отвечает голосом).
 Цепочка: Whisper (распознавание) → RAG, короткий ответ без разметки → F5-TTS (русский синтез).
 > Код: `speech/app.py` (OpenAI-совместимые `/v1/audio/transcriptions` и `/v1/audio/speech`), `labs-api/app/main.py` (`lab-voice`). Настройки Open WebUI — `webui.env` (AUDIO_*).
-> Свой голос: `speech/voices/default.wav` (8–12 с) + `default.txt` (точный текст), затем `docker compose restart speech`.
+> Голос мой: `speech/voices/default.wav` (сделан из `media/voice_raw.ogg`) + `default.txt` (точный текст записи).
 
 ## Лаба 3 · Зрение
 Вкладка «Лаба 3 · Зрение» → скрепка → картинка (например, котята) → «Сколько котят?».
 В ответе: фраза, бейджи `3 × кошка`, картинка с рамками детектора, откуда ответ («qwen, проверено по детекциям» или «шаблон»).
 > Главная мысль: **источник истины — детектор YOLO11n**, LLM только формулирует; код проверяет, что в ответе нет лишних объектов и числа совпадают с детекциями, иначе — шаблонный ответ. Код: `labs-api/app/vision.py`.
 
+## Лаба 4 · Аватар
+Вкладка «Лаба 4 · Аватар» → вопрос текстом или микрофоном: «Что такое нейронная сеть?».
+Через ~20 с в чате появляется видео: моё лицо отвечает моим голосом, губы двигаются в такт. Под видео — текст и время этапов
+(qwen → F5-TTS → Wav2Lip).
+> Код: `speech/avatar.py` (Wav2Lip, мел-спектрограмма, вклейка рта), `speech/app.py` (`/v1/avatar`, очередь за видеопамятью),
+> `labs-api/app/main.py` (`lab-avatar`). Подробно — `lab-avatar/README.md`.
+
 ## Курсовая
-Вкладка «Курсовая · ТН ВЭД» открывает Streamlit (http://localhost:8501). Запуск в репо `tnved-classification`:
-```powershell
-.venv\Scripts\activate
-streamlit run coursework\app.py
-```
+Вкладка «Курсовая · ТН ВЭД» открывает Streamlit (http://localhost:8501); его запускает тот же ярлык.
+Вручную, в репо `tnved-classification`: `.venv\Scripts\streamlit run coursework\app.py`.
 
 ## Что поменяли в самом Open WebUI (форк `Yash1x/open-webui`, ветка `labs`)
 - `src/lib/labs.ts` — список лаб; `Sidebar/LabsList.svelte` — блок «Лабораторные» в боковой панели;
 - `chat/MessageInput.svelte` — в чате лабы вместо выбора модели название лабы, без настроек модели;
+- `chat/Messages/Markdown/HTMLToken.svelte` — видео аватара в ответе запускается само;
 - `Dockerfile.labs` — сборка нашего интерфейса поверх официального образа v0.13.3;
 - `webui.env` (в ml-labs) — только модели лаб, без логина и фоновых задач, речь через наш сервис.

@@ -12,10 +12,28 @@ services:
     container_name: ollama
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
+    environment:
+      # 4 GB VRAM: flash attention + 8-bit KV cache, one model in memory at a time
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_MAX_LOADED_MODELS: "2"   # qwen on GPU + bge-m3 on CPU
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 30m
     deploy:
       resources:
         reservations:
           devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # Second Ollama, CPU only, for bge-m3 embeddings (same models volume). Keeps qwen on the GPU
+  # from being unloaded on every question.
+  ollama-embed:
+    image: ollama/ollama:latest
+    container_name: ollama-embed
+    volumes: [ollama:/root/.ollama]
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h
+      CUDA_VISIBLE_DEVICES: ""
     restart: unless-stopped
 
   rag-postgres:
@@ -36,10 +54,15 @@ services:
     environment:
       OLLAMA_URL: http://ollama:11434
       DB_HOST: rag-postgres
+      OLLAMA_EMBED_URL: http://ollama-embed:11434
       YOLO_MODEL_PATH: /app/labs-api/models/yolo11n.onnx
+      SPEECH_URL: http://speech:9000
+      SPEECH_PUBLIC_URL: http://localhost:9000   # the browser loads avatar videos from here
+      LLM_NUM_CTX: "8192"
+      LLM_NUM_GPU: "999"     # whole qwen3.5:4b on GPU (Ollama is too cautious on 4 GB)
     volumes: ["./labs-api/models:/app/labs-api/models:ro"]
     ports: ["8000:8000"]
-    depends_on: [ollama, rag-postgres]
+    depends_on: [ollama, ollama-embed, rag-postgres]
     restart: unless-stopped
 
   speech:
@@ -50,9 +73,13 @@ services:
       WHISPER_MODEL: small        # small на CPU: видеопамять оставляем qwen и F5-TTS
       WHISPER_DEVICE: cpu
       TTS_DEVICE: cuda
+      OLLAMA_URL: http://ollama:11434   # speech frees VRAM (unloads qwen) before TTS / Wav2Lip
+      AVATAR_VIDEO: /app/media/face_raw.mp4
     volumes:
       - hf-cache:/root/.cache/huggingface
+      - avatar-cache:/root/.cache/avatar
       - ./speech/voices:/app/voices
+      - ./media:/app/media:ro
     ports: ["9000:9000"]
     deploy:
       resources:
@@ -75,3 +102,4 @@ volumes:
   rag-postgres-data: { name: rag-postgres-data }
   open-webui-lab: { name: open-webui-lab }
   hf-cache: { name: hf-cache }
+  avatar-cache: { name: avatar-cache }

@@ -6,6 +6,9 @@ import requests
 
 # Адреса можно переопределить переменными окружения (так их задаёт labs-api в Docker).
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+# Эмбеддинги — в отдельном Ollama только на CPU (ollama-embed в docker-compose): в одном сервере
+# qwen (GPU) и bge-m3 (CPU) выталкивали друг друга, и каждый вопрос шёл 50 с вместо 5.
+EMBED_URL = os.getenv("OLLAMA_EMBED_URL", OLLAMA_URL)
 
 # Embedding-модель. nomic-embed-text не подходит для русского текста:
 # его словарь английский, ~6.7 токена на русское слово, лимит 2048 токенов,
@@ -20,10 +23,15 @@ CHAT_MODEL = "qwen3.5:4b"
 CHAT_OPTIONS = {
     "temperature": 0,     # детерминированные ответы -> воспроизводимый эксперимент
 }
+# На ноутбуке (4 ГБ VRAM) Ollama из осторожности держит 40 % слоёв qwen на CPU (7 ток/с).
+# LLM_NUM_GPU=999 заставляет положить все слои на GPU (влезает: ~3,7 ГБ, 40 ток/с).
+# Все вызовы qwen должны идти с одинаковыми num_ctx/num_gpu, иначе Ollama перезагружает модель.
+if os.getenv("LLM_NUM_GPU"):
+    CHAT_OPTIONS["num_gpu"] = int(os.getenv("LLM_NUM_GPU"))
 # Окно контекста LLM. 16384 токенов целиком помещается в 6 ГБ VRAM вместе с bge-m3.
 # Если промпт больше (Top-K=10 при chunk_size=1200 ~ 20k токенов), берём 32768:
 # иначе Ollama молча обрежет начало промпта. Цена — часть модели уходит на CPU.
-NUM_CTX_DEFAULT = 16384
+NUM_CTX_DEFAULT = int(os.getenv("LLM_NUM_CTX", "16384"))   # ноутбук: 8192
 NUM_CTX_LARGE = 32768
 # Оценка с запасом. Было 4.5 (средний замер) — и в эксперименте 1200/200/K=10 один промпт
 # (~17k токенов) оценился как <16k, Ollama молча обрезала начало (осталось 8194 токена),
@@ -41,12 +49,12 @@ DB_CONFIG = dict(
 )
 
 
-def post_ollama(path: str, payload: dict, timeout: int, attempts: int = 4):
+def post_ollama(path: str, payload: dict, timeout: int, attempts: int = 4, base: str = None):
     """POST в Ollama с повтором: если llama-server упал (HTTP 500 / обрыв),
     Ollama поднимает его заново на следующем запросе."""
     for attempt in range(1, attempts + 1):
         try:
-            response = requests.post(f"{OLLAMA_URL}{path}", json=payload, timeout=timeout)
+            response = requests.post(f"{base or OLLAMA_URL}{path}", json=payload, timeout=timeout)
             if response.status_code < 500:
                 response.raise_for_status()
                 return response.json()
@@ -56,6 +64,13 @@ def post_ollama(path: str, payload: dict, timeout: int, attempts: int = 4):
         if attempt == attempts:
             raise RuntimeError(f"Ollama {path} не ответила после {attempts} попыток: {error}")
         print(f"  [retry {attempt}] {path}: {error}", flush=True)
+        # Не хватило видеопамяти при принудительном num_gpu — дальше пусть Ollama решает сама
+        options = payload.get("options") or {}
+        if "num_gpu" in options and options["num_gpu"] > 0:
+            options.pop("num_gpu")
+            CHAT_OPTIONS.pop("num_gpu", None)
+            print("  num_gpu убран: модель не поместилась целиком в видеопамять", flush=True)
+            continue
         time.sleep(10 * attempt)
 
 
@@ -67,8 +82,10 @@ def get_embedding(text: str):
             "input": text,
             "truncate": False,   # лучше упасть, чем молча обрезать чанк
             "options": EMBED_OPTIONS,
+            "keep_alive": "24h",
         },
         timeout=300,
+        base=EMBED_URL,
     )
     return data["embeddings"][0]
 
@@ -141,11 +158,16 @@ def ask_ollama(system: str, user: str):
             ],
             "stream": False,
             "think": False,   # qwen3.5 — reasoning-модель; без этого ответ в разы дольше
-            "options": {**CHAT_OPTIONS, "num_ctx": num_ctx},
+            "options": chat_options(num_ctx),
         },
         timeout=600,
     )
     return data["message"]["content"].strip(), data.get("prompt_eval_count", 0)
+
+
+def chat_options(num_ctx=None):
+    """Опции qwen для любых вызовов (лабы 1–4): одинаковые, чтобы Ollama не перезагружала модель."""
+    return {**CHAT_OPTIONS, "num_ctx": num_ctx or NUM_CTX_DEFAULT}
 
 
 def format_sources(context_rows):

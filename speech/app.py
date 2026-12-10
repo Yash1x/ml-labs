@@ -2,7 +2,13 @@
 
     POST /v1/audio/transcriptions   faster-whisper (Whisper)         — как OpenAI STT
     POST /v1/audio/speech           F5-TTS, русский чекпоинт          — как OpenAI TTS
+    POST /v1/avatar                 лаба 4: текст → F5-TTS → Wav2Lip → MP4 (см. avatar.py)
+    GET  /media/<file>.mp4          готовые видео аватара
     GET  /v1/models, /v1/audio/voices, /health
+
+Видеопамять (ноутбук, 4 ГБ): qwen (Ollama) занимает ~3,7 ГБ, поэтому GPU делится по очереди.
+Перед синтезом речи/видео сервис выгружает модели из Ollama (keep_alive=0), переносит F5-TTS
+и Wav2Lip на GPU, а после ответа возвращает их в оперативную память и чистит кэш CUDA.
 
 Open WebUI подключается сюда через AUDIO_STT_* / AUDIO_TTS_* (см. webui.env).
 
@@ -22,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
@@ -36,11 +42,17 @@ TTS_VOCAB = os.getenv("TTS_VOCAB", "F5TTS_v1_Base/vocab.txt")
 TTS_NFE = int(os.getenv("TTS_NFE_STEP", "24"))
 CHUNK_CHARS = int(os.getenv("TTS_CHUNK_CHARS", "200"))
 VOICES = Path(os.getenv("VOICES_DIR", Path(__file__).parent / "voices"))
+OLLAMA_URL = os.getenv("OLLAMA_URL", "")          # чтобы освобождать GPU перед синтезом
+GPU_OFFLOAD = os.getenv("GPU_OFFLOAD", "1") == "1"  # 1 — держать модели в ОЗУ между запросами
+MEDIA = Path(os.getenv("MEDIA_DIR", "/root/.cache/avatar/media"))
+MEDIA_KEEP = int(os.getenv("MEDIA_KEEP", "30"))   # сколько последних видео хранить
 
 app = FastAPI(title="ml-labs speech")
 _lock = threading.Lock()
 _whisper = None
 _tts = None
+_w2l = None
+_face = None
 
 
 def get_whisper():
@@ -58,8 +70,48 @@ def get_tts():
         from f5_tts.api import F5TTS
         ckpt = hf_hub_download(TTS_REPO, TTS_CKPT)
         vocab = hf_hub_download(TTS_REPO, TTS_VOCAB)
+        free_ollama()
         _tts = F5TTS(model="F5TTS_v1_Base", ckpt_file=ckpt, vocab_file=vocab, device=TTS_DEVICE)
+        _tts.target_device = TTS_DEVICE
+        offload()
     return _tts
+
+
+def free_ollama():
+    """Выгрузить модели Ollama из видеопамяти (на 4 ГБ qwen и F5-TTS вместе не помещаются)."""
+    if not (OLLAMA_URL and TTS_DEVICE.startswith("cuda")):
+        return
+    import requests
+    try:
+        for m in requests.get(f"{OLLAMA_URL}/api/ps", timeout=5).json().get("models", []):
+            if m.get("size_vram", 0) > 0:
+                requests.post(f"{OLLAMA_URL}/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=30)
+    except Exception as exc:  # Ollama недоступна — просто пробуем дальше
+        print("free_ollama:", exc, flush=True)
+
+
+def to_device(dev: str):
+    if _tts is not None:
+        _tts.ema_model.to(dev)
+        _tts.vocoder.to(dev)
+        _tts.device = dev
+    if _w2l is not None:
+        _w2l.to(dev)
+
+
+def onload():
+    """Взять видеокарту: выгрузить qwen, перенести наши модели на GPU."""
+    if TTS_DEVICE.startswith("cuda"):
+        free_ollama()
+        to_device(TTS_DEVICE)
+
+
+def offload():
+    """Отдать видеокарту: модели в ОЗУ, кэш CUDA очистить."""
+    if GPU_OFFLOAD and TTS_DEVICE.startswith("cuda"):
+        import torch
+        to_device("cpu")
+        torch.cuda.empty_cache()
 
 
 def voice_files(voice: str):
@@ -114,6 +166,29 @@ def split_sentences(text: str, limit: int) -> list[str]:
     return parts
 
 
+def prepare_voice():
+    """Если есть сырая запись голоса (media/voice_raw.*) и нет voices/default.wav — сделать его:
+    моно 24 кГц, тишина по краям обрезана, не длиннее 12 с (F5-TTS лучше всего с 5–12 с)."""
+    target = VOICES / "default.wav"
+    raw = sorted(Path(os.getenv("VOICE_RAW_DIR", "/app/media")).glob("voice_raw.*"))
+    if target.exists() or not raw:
+        return
+    import subprocess
+    VOICES.mkdir(parents=True, exist_ok=True)
+    trim = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw[0]), "-af", trim, "-ac", "1", "-ar", "24000",
+                    "-t", "12", str(target)], check=True)
+    print("голос подготовлен:", target, flush=True)
+
+
+@app.on_event("startup")
+def _startup():
+    try:
+        prepare_voice()
+    except Exception as exc:
+        print("prepare_voice:", exc, flush=True)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "whisper": WHISPER_MODEL, "tts": f"{TTS_REPO}/{TTS_CKPT}", "tts_device": TTS_DEVICE}
@@ -165,14 +240,84 @@ def speech(req: SpeechRequest):
     text = clean_text(req.input)
     if not text:
         raise HTTPException(400, "пустой текст")
-    ref_wav, ref_text = voice_files(req.voice)
+    with _lock:  # один синтез за раз: на одной видеокарте параллель не ускоряет
+        wav, sr = synthesize(text, req.voice, req.speed)
+    buf = io.BytesIO()
+    sf.write(buf, wav, sr, format="WAV")
+    return Response(buf.getvalue(), media_type="audio/wav")
+
+
+def synthesize(text: str, voice: str = "default", speed: float = 1.0):
+    """Текст (уже очищенный) → (wav float32, 24000). Вызывать под _lock."""
+    ref_wav, ref_text = voice_files(voice)
     tts = get_tts()
     pieces, sr = [], 24000
-    with _lock:  # один синтез за раз: на одной видеокарте параллель не ускоряет
+    onload()
+    try:
         for chunk in split_sentences(text, CHUNK_CHARS):
             wav, sr, _ = tts.infer(ref_file=ref_wav, ref_text=ref_text, gen_text=chunk,
-                                   nfe_step=TTS_NFE, speed=req.speed, remove_silence=False)
+                                   nfe_step=TTS_NFE, speed=speed, remove_silence=False)
             pieces += [np.asarray(wav, dtype=np.float32), np.zeros(int(0.12 * sr), dtype=np.float32)]
-    buf = io.BytesIO()
-    sf.write(buf, np.concatenate(pieces), sr, format="WAV")
-    return Response(buf.getvalue(), media_type="audio/wav")
+    finally:
+        offload()
+    return np.concatenate(pieces), sr
+
+
+# ------------------------------------------------------------------ лаба 4: аватар
+
+class AvatarRequest(BaseModel):
+    input: str
+    voice: str = "default"
+
+
+def get_avatar():
+    """Wav2Lip и видео лица с рамками (рамки считаются один раз и кэшируются)."""
+    global _w2l, _face
+    import avatar
+    if _w2l is None:
+        _w2l = avatar.load_wav2lip()
+    if _face is None:
+        _face = avatar.load_face_video(TTS_DEVICE)
+    return avatar, _w2l, _face
+
+
+@app.post("/v1/avatar")
+def make_avatar(req: AvatarRequest):
+    """Текст → голос (F5-TTS) → говорящее видео (Wav2Lip). Отдаёт ссылку на MP4."""
+    import time
+    import uuid
+    from scipy.signal import resample_poly
+    text = clean_text(req.input)
+    if not text:
+        raise HTTPException(400, "пустой текст")
+    t0 = time.perf_counter()
+    with _lock:
+        wav, sr = synthesize(text, req.voice)
+        t_tts = time.perf_counter() - t0
+        MEDIA.mkdir(parents=True, exist_ok=True)
+        vid = uuid.uuid4().hex[:12]
+        audio_path, out_path = MEDIA / f"{vid}.wav", MEDIA / f"{vid}.mp4"
+        sf.write(audio_path, wav, sr)
+        onload()
+        try:
+            avatar, model, face = get_avatar()
+            model.to(TTS_DEVICE)
+            info = avatar.render(model, face, resample_poly(wav, 2, 3).astype(np.float32),
+                                 audio_path, out_path, TTS_DEVICE)
+        finally:
+            offload()
+            audio_path.unlink(missing_ok=True)
+    for old in sorted(MEDIA.glob("*.mp4"), key=lambda p: p.stat().st_mtime)[:-MEDIA_KEEP]:
+        old.unlink(missing_ok=True)
+    total = time.perf_counter() - t0
+    return {"file": out_path.name, "url": f"/media/{out_path.name}", "text": text,
+            "tts_seconds": round(t_tts, 1), "lipsync_seconds": round(total - t_tts, 1),
+            "total_seconds": round(total, 1), **info}
+
+
+@app.get("/media/{name}")
+def media(name: str):
+    path = MEDIA / Path(name).name
+    if path.suffix != ".mp4" or not path.exists():
+        raise HTTPException(404, "нет такого видео")
+    return FileResponse(path, media_type="video/mp4")

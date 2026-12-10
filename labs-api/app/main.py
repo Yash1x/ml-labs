@@ -10,6 +10,7 @@ Open WebUI подключается сюда как к обычному OpenAI A
     lab-rag     — RAG по документам (код из ../lab-rag/rag_answer_lab.py)
     lab-voice   — тот же RAG, но короткий ответ для озвучки (голос: Whisper → RAG → F5-TTS в Open WebUI)
     lab-vision  — YOLO11n + ответ на вопрос по картинке (vision.py)
+    lab-avatar  — короткий RAG-ответ → F5-TTS (голос) → Wav2Lip (губы) → видео в чате (сервис speech)
 """
 import base64
 import io
@@ -25,7 +26,7 @@ from fastapi.responses import StreamingResponse
 
 sys.path.insert(0, os.getenv("LAB_RAG_DIR", os.path.join(os.path.dirname(__file__), "..", "..", "lab-rag")))
 from rag_answer_lab import (CHAT_MODEL, OLLAMA_URL, REFUSAL_TEXT, ask_ollama,  # noqa: E402
-                            rag_answer, retrieve_context)
+                            chat_options, rag_answer, retrieve_context)
 
 import requests  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -33,11 +34,14 @@ from PIL import Image  # noqa: E402
 import vision  # noqa: E402
 
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "3"))
+SPEECH_URL = os.getenv("SPEECH_URL", "http://speech:9000")
+SPEECH_PUBLIC_URL = os.getenv("SPEECH_PUBLIC_URL", "http://localhost:9000")
 
 MODELS = {
     "lab-rag": "Лаба 1 · RAG",
     "lab-voice": "Лаба 2 · Голос",
     "lab-vision": "Лаба 3 · Зрение",
+    "lab-avatar": "Лаба 4 · Аватар",
 }
 
 app = FastAPI(title="ml-labs API")
@@ -102,7 +106,7 @@ def vision_answer(img, question):
     if counts:
         try:
             r = requests.post(f"{OLLAMA_URL}/api/chat", json={
-                "model": CHAT_MODEL, "stream": False, "think": False, "options": {"temperature": 0},
+                "model": CHAT_MODEL, "stream": False, "think": False, "options": chat_options(),
                 "messages": [
                     {"role": "system", "content": (
                         "Тебе дан точный список объектов на фото, собранный детектором. Ответь на вопрос "
@@ -134,6 +138,26 @@ def voice_answer(question):
     return answer
 
 
+def avatar_answer(question):
+    """Лаба 4: короткий ответ (как в голосовой лабе) → говорящее видео.
+    speech сам освобождает видеопамять: выгружает qwen, синтезирует голос, рисует губы."""
+    t0 = time.perf_counter()
+    text = voice_answer(question)
+    t_llm = time.perf_counter() - t0
+    r = requests.post(f"{SPEECH_URL}/v1/avatar", json={"input": text}, timeout=900)
+    if r.status_code != 200:
+        raise RuntimeError(f"speech: HTTP {r.status_code} {r.text[:300]}")
+    v = r.json()
+    return "\n".join([
+        f"<video>{SPEECH_PUBLIC_URL}{v['url']}</video>",
+        "",
+        text,
+        "",
+        f"_qwen {t_llm:.1f} с → голос F5-TTS {v['tts_seconds']} с → губы Wav2Lip {v['lipsync_seconds']} с; "
+        f"видео {v['seconds']:.1f} с, {v['size']}, {v['frames']} кадров (25 fps)._",
+    ])
+
+
 async def run_lab(model, messages):
     question = last_user_text(messages)
 
@@ -144,6 +168,14 @@ async def run_lab(model, messages):
             return await run_in_threadpool(voice_answer, question)
         except Exception as exc:
             return f"Ошибка: {exc}"
+
+    if model == "lab-avatar":
+        if not question:
+            return "Задай вопрос по материалам курса — аватар ответит видео со своим голосом."
+        try:
+            return await run_in_threadpool(avatar_answer, question)
+        except Exception as exc:
+            return f"⚠️ Ошибка аватара: {exc}"
 
     if model == "lab-vision":
         img = last_user_image(messages)

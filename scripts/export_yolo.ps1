@@ -3,7 +3,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
 $tmp = Join-Path $env:TEMP "yolo-export"
-if (-not (Test-Path "$tmp\venv\Scripts\python.exe")) { py -3.12 -m venv "$tmp\venv" }
+if (-not (Test-Path "$tmp\venv\Scripts\python.exe")) { py -3.13 -m venv "$tmp\venv" }
 & "$tmp\venv\Scripts\python.exe" -m pip install -q --disable-pip-version-check ultralytics onnx onnxslim
 Push-Location $tmp
 & "$tmp\venv\Scripts\yolo.exe" export model=yolo11n.pt format=onnx imgsz=640 opset=13
