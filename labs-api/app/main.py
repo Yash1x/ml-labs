@@ -178,7 +178,10 @@ async def run_lab(model, messages):
             return f"⚠️ Ошибка аватара: {exc}"
 
     if model == "lab-vision":
-        img = last_user_image(messages)
+        try:
+            img = last_user_image(messages)
+        except Exception:   # битый или неподдерживаемый файл
+            img = None
         if img is None:
             return "Прикрепи картинку (скрепка слева от поля ввода) и задай вопрос, например «сколько котят?»."
         try:
