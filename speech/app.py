@@ -307,7 +307,8 @@ def make_avatar(req: AvatarRequest):
         finally:
             offload()
             audio_path.unlink(missing_ok=True)
-    for old in sorted(MEDIA.glob("*.mp4"), key=lambda p: p.stat().st_mtime)[:-MEDIA_KEEP]:
+    answers = [p for p in MEDIA.glob("*.mp4") if p.name != IDLE_NAME]
+    for old in sorted(answers, key=lambda p: p.stat().st_mtime)[:-MEDIA_KEEP]:
         old.unlink(missing_ok=True)
     total = time.perf_counter() - t0
     return {"file": out_path.name, "url": f"/media/{out_path.name}", "text": text,
@@ -315,8 +316,33 @@ def make_avatar(req: AvatarRequest):
             "total_seconds": round(total, 1), **info}
 
 
+IDLE_NAME = "idle.mp4"
+
+
+def ensure_idle() -> Path:
+    """Видео «покоя» для живого аватара: лицо молчит, 25 fps, туда-обратно (без скачка при зацикливании),
+    тот же размер, что у видео-ответов, без звука. Делается один раз из AVATAR_VIDEO."""
+    import subprocess
+    target = MEDIA / IDLE_NAME
+    src = Path(os.getenv("AVATAR_VIDEO", "/app/media/face_raw.mp4"))
+    if target.exists() and target.stat().st_mtime >= src.stat().st_mtime:
+        return target
+    MEDIA.mkdir(parents=True, exist_ok=True)
+    side = os.getenv("AVATAR_MAX_SIDE", "960")
+    scale = (f"scale='if(gt(iw,ih),min({side},iw),-2)':'if(gt(iw,ih),-2,min({side},ih))'")
+    graph = f"[0:v]fps=25,{scale},split[a][b];[b]reverse[r];[a][r]concat=n=2:v=1:a=0[v]"
+    tmp = MEDIA / "idle.tmp.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-filter_complex", graph, "-map", "[v]", "-an",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", str(tmp)], check=True)
+    tmp.replace(target)
+    return target
+
+
 @app.get("/media/{name}")
 def media(name: str):
+    if name == IDLE_NAME:
+        return FileResponse(ensure_idle(), media_type="video/mp4")
     path = MEDIA / Path(name).name
     if path.suffix != ".mp4" or not path.exists():
         raise HTTPException(404, "нет такого видео")
