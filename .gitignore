@@ -7,6 +7,7 @@ __pycache__/
 
 # модели, веса, тяжёлые медиа
 models/
+!speech/wav2lip/models/
 checkpoints/
 *.pt
 *.safetensors
@@ -21,7 +22,7 @@ lab-rag/results/watcher.log
 # клон форка Open WebUI (свой репозиторий Yash1x/open-webui, ветка labs)
 webui/
 
-# ���� ������
+# ���� ������
 build-*.log
 up-*.log
 compose-build.log
